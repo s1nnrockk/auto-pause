@@ -1,0 +1,9 @@
+{
+  "geode": "v6.1.0",
+  "gd": {"win":"2.2091","mac":"2.2091","android":"2.2091","ios":"2.2091"},
+  "id": "s1nnrockk.auto-pause",
+  "name": "Auto Pause",
+  "version": "v1.0.0",
+  "developer": "s1nnrockk",
+  "description": "Automatically pauses Geometry Dash at configured percentages."
+}
