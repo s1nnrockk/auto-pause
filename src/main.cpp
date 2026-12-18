@@ -388,7 +388,16 @@ class $modify(AutoPausePlayLayer, PlayLayer) {
         for (int target : parsePercentages(currentPercentages())) {
             if (percent >= static_cast<float>(target) && !triggered.contains(target)) {
                 triggered.insert(target);
-                this->pauseGame(false);
+
+                // Pause after the current gameplay update has finished.
+                // Calling pauseGame from inside PlayLayer::update can be
+                // overwritten by the rest of the same frame.
+                auto* layer = this;
+                queueInMainThread([layer] {
+                    if (layer && !layer->m_isPaused && !layer->m_playerDied) {
+                        layer->pauseGame(false);
+                    }
+                });
                 break;
             }
         }
