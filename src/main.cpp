@@ -7,10 +7,9 @@
 #include <Geode/loader/Dirs.hpp>
 #include <Geode/loader/ModMetadata.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/utils/file.hpp>
 #include <Geode/utils/general.hpp>
-#include <filesystem>
 #include <thread>
-#include <cctype>
 #include <algorithm>
 #include <cctype>
 #include <set>
@@ -69,8 +68,9 @@ namespace {
                             return;
                         }
 
-                        if (metadata.getID() != Mod::get()->getID() ||
-                            metadata.getVersion() != VersionInfo::parse(version).unwrapOr(VersionInfo{})) {
+                        auto announcedVersion = VersionInfo::parse(version);
+                        if (!announcedVersion || metadata.getID() != Mod::get()->getID() ||
+                            metadata.getVersion() != announcedVersion.unwrap()) {
                             asp::fs::remove(tempPath);
                             FLAlertLayer::create("Auto Pause", "The downloaded package does not match the announced update.", "OK")->show();
                             return;
@@ -142,7 +142,7 @@ namespace {
                     });
                 }).detach();
             }
-        )->show();
+        );
     }
 
     void checkForUpdates() {
