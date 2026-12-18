@@ -3,6 +3,14 @@
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/MenuLayer.hpp>
+#include <Geode/loader/Dirs.hpp>
+#include <Geode/loader/ModMetadata.hpp>
+#include <Geode/utils/web.hpp>
+#include <Geode/utils/general.hpp>
+#include <filesystem>
+#include <thread>
+#include <cctype>
 #include <algorithm>
 #include <cctype>
 #include <set>
@@ -15,6 +23,155 @@ using namespace geode::prelude;
 namespace {
     constexpr char const* kEnabledKey = "enabled";
     constexpr char const* kPercentagesKey = "percentages";
+
+    constexpr char const* kVersionUrl =
+        "https://github.com/s1nnrockk/auto-pause/releases/latest/download/version.txt";
+    constexpr char const* kPackageUrl =
+        "https://github.com/s1nnrockk/auto-pause/releases/latest/download/Auto-Pause.geode";
+
+    std::string trim(std::string value) {
+        auto first = value.find_first_not_of(" \\t\\r\\n");
+        if (first == std::string::npos) return {};
+        auto last = value.find_last_not_of(" \\t\\r\\n");
+        return value.substr(first, last - first + 1);
+    }
+
+    void showUpdateOffer(std::string version) {
+        createQuickPopup(
+            "Auto Pause Update",
+            fmt::format("A new version <cy>{}</c> is available.\\nWould you like to download and install it now?", version),
+            "Later", "Update",
+            [version = std::move(version)](FLAlertLayer*, bool accepted) {
+                if (!accepted) return;
+
+                Notification::create("Downloading Auto Pause...", NotificationIcon::Loading)->show();
+                const std::string tempPath = dirs::getTempDir().string() + "/auto-pause-update.geode";
+
+                std::thread([tempPath, version] {
+                    auto response = web::WebRequest().timeout(asp::Duration::fromSecs(90)).getSync(kPackageUrl);
+                    std::string error;
+                    if (!response.ok()) {
+                        error = fmt::format("GitHub download failed (HTTP {})", response.code());
+                    } else if (auto result = response.into(tempPath); !result) {
+                        error = fmt::format("Could not save update: {}", result.unwrapErr());
+                    }
+
+                    queueInMainThread([tempPath, version, error] {
+                        if (!error.empty()) {
+                            FLAlertLayer::create("Auto Pause", error, "OK")->show();
+                            return;
+                        }
+
+                        auto metadata = ModMetadata::createFromGeodeFile(tempPath);
+                        if (metadata.hasErrors()) {
+                            asp::fs::remove(tempPath);
+                            FLAlertLayer::create("Auto Pause", "The downloaded file is not a valid Geode mod.", "OK")->show();
+                            return;
+                        }
+
+                        if (metadata.getID() != Mod::get()->getID() ||
+                            metadata.getVersion() != VersionInfo::parse(version).unwrapOr(VersionInfo{})) {
+                            asp::fs::remove(tempPath);
+                            FLAlertLayer::create("Auto Pause", "The downloaded package does not match the announced update.", "OK")->show();
+                            return;
+                        }
+
+                        auto platformCheck = metadata.checkPlatformSupported();
+                        if (!platformCheck) {
+                            asp::fs::remove(tempPath);
+                            FLAlertLayer::create("Auto Pause", platformCheck.unwrapErr(), "OK")->show();
+                            return;
+                        }
+
+                        auto targetCheck = metadata.checkTargetVersions();
+                        if (!targetCheck) {
+                            asp::fs::remove(tempPath);
+                            FLAlertLayer::create("Auto Pause", targetCheck.unwrapErr(), "OK")->show();
+                            return;
+                        }
+
+                        auto zip = file::Unzip::create(tempPath);
+                        std::string binaryName;
+#if defined(GEODE_IS_WINDOWS)
+                        binaryName = std::string(Mod::get()->getID()) + ".dll";
+#elif defined(GEODE_IS_ANDROID64)
+                        binaryName = std::string(Mod::get()->getID()) + ".android64.so";
+#elif defined(GEODE_IS_ANDROID32)
+                        binaryName = std::string(Mod::get()->getID()) + ".android32.so";
+#elif defined(GEODE_IS_MACOS)
+                        binaryName = std::string(Mod::get()->getID()) + ".dylib";
+#endif
+                        if (!zip || (!binaryName.empty() && !zip.unwrap().hasEntry(binaryName))) {
+                            asp::fs::remove(tempPath);
+                            FLAlertLayer::create("Auto Pause", "This package does not contain a compatible game binary.", "OK")->show();
+                            return;
+                        }
+
+                        const std::string packagePath = Mod::get()->getPackagePath().string();
+                        const std::string backupPath = packagePath + ".backup";
+                        asp::fs::remove(backupPath);
+
+                        if (auto backup = asp::fs::copy(packagePath, backupPath); !backup) {
+                            asp::fs::remove(tempPath);
+                            FLAlertLayer::create("Auto Pause", fmt::format("Could not back up the current version: {}", backup.unwrapErr()), "OK")->show();
+                            return;
+                        }
+
+                        if (auto removeOld = asp::fs::remove(packagePath); !removeOld) {
+                            asp::fs::remove(tempPath);
+                            FLAlertLayer::create("Auto Pause", fmt::format("Could not prepare the update: {}", removeOld.unwrapErr()), "OK")->show();
+                            return;
+                        }
+
+                        if (auto install = asp::fs::copy(tempPath, packagePath); !install) {
+                            asp::fs::copy(backupPath, packagePath);
+                            asp::fs::remove(tempPath);
+                            FLAlertLayer::create("Auto Pause", fmt::format("Could not install the update: {}", install.unwrapErr()), "OK")->show();
+                            return;
+                        }
+
+                        asp::fs::remove(tempPath);
+                        createQuickPopup(
+                            "Update Installed",
+                            fmt::format("Auto Pause {} is ready. Restart Geometry Dash to finish updating.", version),
+                            "Later", "Restart",
+                            [](FLAlertLayer*, bool restart) {
+                                if (restart) utils::game::restart(true, false);
+                            }
+                        );
+                    });
+                }).detach();
+            }
+        )->show();
+    }
+
+    void checkForUpdates() {
+        static bool checkedThisSession = false;
+        if (checkedThisSession) return;
+        checkedThisSession = true;
+
+        std::thread([] {
+            auto response = web::WebRequest().timeout(asp::Duration::fromSecs(20)).getSync(kVersionUrl);
+            if (!response.ok()) {
+                log::info("Auto Pause: update check unavailable (HTTP {})", response.code());
+                return;
+            }
+
+            auto body = response.string();
+            if (!body) return;
+
+            const std::string latestText = trim(body.unwrap());
+            auto latest = VersionInfo::parse(latestText);
+            if (!latest || latest.unwrap() <= Mod::get()->getVersion()) {
+                log::info("Auto Pause: no newer release found");
+                return;
+            }
+
+            queueInMainThread([latestText] {
+                showUpdateOffer(latestText);
+            });
+        }).detach();
+    }
 
     std::vector<int> parsePercentages(std::string const& raw) {
         std::vector<int> values;
@@ -141,6 +298,14 @@ namespace {
         }
     };
 }
+
+class $modify(AutoPauseMenuLayer, MenuLayer) {
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        checkForUpdates();
+        return true;
+    }
+};
 
 class $modify(AutoPausePauseLayer, PauseLayer) {
     void customSetup() {
