@@ -1,5 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PauseLayer.hpp>
+#include <Geode/ui/Popup.hpp>
+#include <Geode/ui/TextInput.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <algorithm>
 #include <set>
@@ -47,14 +49,14 @@ namespace {
         return result.empty() ? "No percentages configured" : result;
     }
 
-    class AutoPausePopup : public Popup<> {
+    class AutoPausePopup : public Popup {
     protected:
         TextInput* m_percentInput = nullptr;
         CCLabelBMFont* m_enabledLabel = nullptr;
         CCLabelBMFont* m_currentListLabel = nullptr;
 
         bool init() {
-            if (!Popup<>::init(300.f, 205.f)) return false;
+            if (!Popup::init(300.f, 205.f)) return false;
             this->setTitle("Auto Pause");
 
             auto hint = CCLabelBMFont::create("Enter percentages separated by commas", "goldFont.fnt");
