@@ -40,7 +40,7 @@ namespace {
             "Auto Pause Update",
             fmt::format("A new version <cy>{}</c> is available.\\nWould you like to download and install it now?", version),
             "Later", "Update",
-            [version = std::move(version)](FLAlertLayer*, bool accepted) {
+            [version](FLAlertLayer*, bool accepted) {
                 if (!accepted) return;
 
                 Notification::create("Downloading Auto Pause...", NotificationIcon::Loading)->show();
