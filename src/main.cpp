@@ -367,9 +367,9 @@ class $modify(AutoPausePauseLayer, PauseLayer) {
 };
 
 class $modify(AutoPausePlayLayer, PlayLayer) {
-    void update(float dt) {
-        PlayLayer::update(dt);
-        if (!isEnabled() || this->m_playerDied) return;
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
+        if (!isEnabled() || this->m_playerDied || this->m_isPaused || this->m_hasCompletedLevel) return;
 
         static PlayLayer* lastLayer = nullptr;
         static float lastPercent = 0.f;
@@ -389,15 +389,10 @@ class $modify(AutoPausePlayLayer, PlayLayer) {
             if (percent >= static_cast<float>(target) && !triggered.contains(target)) {
                 triggered.insert(target);
 
-                // Pause after the current gameplay update has finished.
-                // Calling pauseGame from inside PlayLayer::update can be
-                // overwritten by the rest of the same frame.
-                auto* layer = this;
-                queueInMainThread([layer] {
-                    if (layer && !layer->m_isPaused && !layer->m_playerDied) {
-                        layer->pauseGame(false);
-                    }
-                });
+                // postUpdate runs after the gameplay frame has completed.
+                // Pause directly here so the pause state cannot be deferred
+                // or lost by the main-thread queue.
+                this->pauseGame(false);
                 break;
             }
         }
