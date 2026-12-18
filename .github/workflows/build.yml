@@ -1,9 +1,13 @@
 name: Build Auto Pause
+
 on:
   workflow_dispatch:
   push:
     branches: [main]
   pull_request:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -11,14 +15,49 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Set release version
+        shell: pwsh
+        run: |
+          $version = "v1.0.${{ github.run_number }}"
+          $json = Get-Content mod.json -Raw
+          $json = [regex]::Replace($json, '"version"\s*:\s*"[^"]+"', '"version": "' + $version + '"')
+          [System.IO.File]::WriteAllText("mod.json", $json, [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText("version.txt", $version, [System.Text.UTF8Encoding]::new($false))
+
       - name: Build Geode mod
         id: build
         uses: geode-sdk/build-geode-mod@main
         with:
           sdk: v6.1.0
           target: Win64
-      - name: Upload .geode artifact
+
+      - name: Prepare release files
+        shell: pwsh
+        env:
+          BUILD_OUTPUT: ${{ steps.build.outputs.build-output }}
+        run: |
+          Copy-Item -Path $env:BUILD_OUTPUT -Destination "Auto-Pause.geode"
+          $hash = (Get-FileHash "Auto-Pause.geode" -Algorithm SHA256).Hash.ToLower()
+          [System.IO.File]::WriteAllText("Auto-Pause.geode.sha256", $hash, [System.Text.UTF8Encoding]::new($false))
+
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: Auto-Pause-Windows
-          path: ${{ steps.build.outputs.build-output }}
+          path: |
+            Auto-Pause.geode
+            version.txt
+            Auto-Pause.geode.sha256
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Auto Pause v1.0.${{ github.run_number }}
+          make_latest: true
+          files: |
+            Auto-Pause.geode
+            version.txt
+            Auto-Pause.geode.sha256
