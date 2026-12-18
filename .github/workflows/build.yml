@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+
 jobs:
   build:
     name: Build Windows mod
@@ -11,7 +12,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build Geode mod
+        id: build
         uses: geode-sdk/build-geode-mod@main
         with:
           sdk: v6.1.0
-          platform: windows
+          target: Win64
+      - name: Upload .geode artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Auto-Pause-Windows
+          path: ${{ steps.build.outputs.build-output }}
