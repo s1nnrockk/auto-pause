@@ -348,16 +348,17 @@ class $modify(AutoPausePauseLayer, PauseLayer) {
         auto buttonMenu = CCMenu::create();
         if (!buttonMenu) return;
 
-        auto const leftSize = leftMenu->getContentSize();
-        auto const worldPosition = leftMenu->convertToWorldSpace({
-            leftSize.width / 2.f,
-            -buttonSprite->getContentSize().height / 2.f - 12.f
-        });
+        // Keep the control compact and place it at a predictable,
+        // fully visible position near the bottom-center of the pause layer.
+        buttonSprite->setScale(0.58f);
 
-        buttonMenu->setPosition(mainLayer->convertToNodeSpace(worldPosition));
+        buttonMenu->setPosition({
+            mainLayer->getContentSize().width / 2.f,
+            mainLayer->getContentSize().height * 0.12f
+        });
         button->setPosition(CCPointZero);
         buttonMenu->addChild(button);
-        mainLayer->addChild(buttonMenu);
+        mainLayer->addChild(buttonMenu, 100);
     }
 
     void onAutoPause(CCObject*) {
