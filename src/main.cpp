@@ -198,14 +198,18 @@ namespace {
         while (std::getline(stream, part, ',')) {
             try {
                 size_t used = 0;
-                int value = std::stoi(part, &used);
+                double value = std::stod(part, &used);
                 bool trailingSpaceOnly = std::all_of(
                     part.begin() + static_cast<std::ptrdiff_t>(used),
                     part.end(),
                     [](unsigned char ch) { return std::isspace(ch); }
                 );
-                if (used == 0 || !trailingSpaceOnly || value < 1 || value > 100) continue;
-                values.push_back(value);
+                // Store hundredths as integers: 55.05% becomes 5505.
+                double scaled = value * 100.0;
+                int hundredths = static_cast<int>(std::round(scaled));
+                if (used == 0 || !trailingSpaceOnly || value < 1.0 || value > 100.0 ||
+                    std::abs(scaled - hundredths) > 0.0001) continue;
+                values.push_back(hundredths);
             } catch (...) {}
         }
         std::sort(values.begin(), values.end());
@@ -225,7 +229,16 @@ namespace {
         std::string result;
         for (size_t i = 0; i < values.size(); ++i) {
             if (i) result += ", ";
-            result += std::to_string(values[i]) + "%";
+            int whole = values[i] / 100;
+            int fraction = values[i] % 100;
+            result += std::to_string(whole);
+            if (fraction != 0) {
+                result += ".";
+                if (fraction < 10) result += "0";
+                result += std::to_string(fraction);
+                if (fraction % 10 == 0) result.pop_back();
+            }
+            result += "%";
         }
         return result.empty() ? "No percentages configured" : result;
     }
@@ -240,7 +253,7 @@ namespace {
             if (!Popup::init(300.f, 205.f)) return false;
             this->setTitle("Auto Pause");
 
-            auto hint = CCLabelBMFont::create("Enter percentages separated by commas", "goldFont.fnt");
+            auto hint = CCLabelBMFont::create("Enter percentages (up to 2 decimals), separated by commas", "goldFont.fnt");
             hint->setScale(.42f);
             hint->setPosition({150.f, 151.f});
             m_mainLayer->addChild(hint);
@@ -291,13 +304,21 @@ namespace {
         void onSave(CCObject*) {
             auto values = parsePercentages(m_percentInput->getString());
             if (values.empty()) {
-                FLAlertLayer::create("Auto Pause", "Enter at least one valid percentage from 1 to 100.", "OK")->show();
+                FLAlertLayer::create("Auto Pause", "Enter a percentage from 1 to 100. Decimals like 55.05 are supported (up to 2 decimal places). Separate values with commas.", "OK")->show();
                 return;
             }
             std::string normalized;
             for (size_t i = 0; i < values.size(); ++i) {
                 if (i) normalized += ",";
-                normalized += std::to_string(values[i]);
+                int whole = values[i] / 100;
+                int fraction = values[i] % 100;
+                normalized += std::to_string(whole);
+                if (fraction != 0) {
+                    normalized += ".";
+                    if (fraction < 10) normalized += "0";
+                    normalized += std::to_string(fraction);
+                    if (fraction % 10 == 0) normalized.pop_back();
+                }
             }
             Mod::get()->setSavedValue<std::string>(kPercentagesKey, normalized);
             this->refreshListLabel();
@@ -386,7 +407,7 @@ class $modify(AutoPausePlayLayer, PlayLayer) {
         lastPercent = percent;
 
         for (int target : parsePercentages(currentPercentages())) {
-            if (percent >= static_cast<float>(target) && !triggered.contains(target)) {
+            if (percent * 100.f + 0.001f >= static_cast<float>(target) && !triggered.contains(target)) {
                 triggered.insert(target);
 
                 // postUpdate runs after the gameplay frame has completed.
