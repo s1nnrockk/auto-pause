@@ -4,6 +4,7 @@
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <algorithm>
+#include <cctype>
 #include <set>
 #include <sstream>
 #include <string>
@@ -23,7 +24,12 @@ namespace {
             try {
                 size_t used = 0;
                 int value = std::stoi(part, &used);
-                if (used == 0 || value < 1 || value > 100) continue;
+                bool trailingSpaceOnly = std::all_of(
+                    part.begin() + static_cast<std::ptrdiff_t>(used),
+                    part.end(),
+                    [](unsigned char ch) { return std::isspace(ch); }
+                );
+                if (used == 0 || !trailingSpaceOnly || value < 1 || value > 100) continue;
                 values.push_back(value);
             } catch (...) {}
         }
@@ -139,17 +145,26 @@ namespace {
 class $modify(AutoPausePauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
+        auto mainLayer = this->getChildByID("main-layer");
+        if (!mainLayer) return;
+
+        auto menu = mainLayer->getChildByID("left-button-menu");
+        if (!menu) return;
+
         auto label = CCLabelBMFont::create("AUTO PAUSE", "goldFont.fnt");
-        label->setScale(.48f);
+        label->setScale(.43f);
         auto button = CCMenuItemSpriteExtra::create(
             label, this, menu_selector(AutoPausePauseLayer::onAutoPause)
         );
-        auto menu = CCMenu::create();
+        if (!button) return;
+
+        button->setID("auto-pause-button"_spr);
+        button->setPosition({
+            menu->getContentSize().width / 2.f,
+            button->getContentSize().height / 2.f
+        });
         menu->addChild(button);
-        auto size = CCDirector::sharedDirector()->getWinSize();
-        menu->setPosition({size.width / 2.f, size.height / 2.f - 88.f});
-        menu->setID("auto-pause-menu"_spr);
-        this->addChild(menu, 1000);
+        menu->updateLayout();
     }
 
     void onAutoPause(CCObject*) {
