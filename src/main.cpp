@@ -16,6 +16,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <filesystem>
 
 using namespace geode::prelude;
 
@@ -33,6 +34,20 @@ namespace {
         if (first == std::string::npos) return {};
         auto last = value.find_last_not_of(" \\t\\r\\n");
         return value.substr(first, last - first + 1);
+    }
+
+    void removeFile(std::string const& path) {
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+    }
+
+    bool copyFile(std::string const& from, std::string const& to, std::string& error) {
+        std::error_code ec;
+        if (!std::filesystem::copy_file(from, to, std::filesystem::copy_options::overwrite_existing, ec)) {
+            error = ec ? ec.message() : "file was not copied";
+            return false;
+        }
+        return true;
     }
 
     void showUpdateOffer(std::string version) {
@@ -63,7 +78,7 @@ namespace {
 
                         auto metadata = ModMetadata::createFromGeodeFile(tempPath);
                         if (metadata.hasErrors()) {
-                            asp::fs::remove(tempPath);
+                            removeFile(tempPath);
                             FLAlertLayer::create("Auto Pause", "The downloaded file is not a valid Geode mod.", "OK")->show();
                             return;
                         }
@@ -71,21 +86,21 @@ namespace {
                         auto announcedVersion = VersionInfo::parse(version);
                         if (!announcedVersion || metadata.getID() != Mod::get()->getID() ||
                             metadata.getVersion() != announcedVersion.unwrap()) {
-                            asp::fs::remove(tempPath);
+                            removeFile(tempPath);
                             FLAlertLayer::create("Auto Pause", "The downloaded package does not match the announced update.", "OK")->show();
                             return;
                         }
 
                         auto platformCheck = metadata.checkPlatformSupported();
                         if (!platformCheck) {
-                            asp::fs::remove(tempPath);
+                            removeFile(tempPath);
                             FLAlertLayer::create("Auto Pause", platformCheck.unwrapErr(), "OK")->show();
                             return;
                         }
 
                         auto targetCheck = metadata.checkTargetVersions();
                         if (!targetCheck) {
-                            asp::fs::remove(tempPath);
+                            removeFile(tempPath);
                             FLAlertLayer::create("Auto Pause", targetCheck.unwrapErr(), "OK")->show();
                             return;
                         }
@@ -102,35 +117,38 @@ namespace {
                         binaryName = std::string(Mod::get()->getID()) + ".dylib";
 #endif
                         if (!zip || (!binaryName.empty() && !zip.unwrap().hasEntry(binaryName))) {
-                            asp::fs::remove(tempPath);
+                            removeFile(tempPath);
                             FLAlertLayer::create("Auto Pause", "This package does not contain a compatible game binary.", "OK")->show();
                             return;
                         }
 
                         const std::string packagePath = Mod::get()->getPackagePath().string();
                         const std::string backupPath = packagePath + ".backup";
-                        asp::fs::remove(backupPath);
+                        removeFile(backupPath);
 
-                        if (auto backup = asp::fs::copy(packagePath, backupPath); !backup) {
-                            asp::fs::remove(tempPath);
-                            FLAlertLayer::create("Auto Pause", fmt::format("Could not back up the current version: {}", backup.unwrapErr()), "OK")->show();
+                        std::string fileError;
+                        if (!copyFile(packagePath, backupPath, fileError)) {
+                            removeFile(tempPath);
+                            FLAlertLayer::create("Auto Pause", fmt::format("Could not back up the current version: {}", fileError), "OK")->show();
                             return;
                         }
 
-                        if (auto removeOld = asp::fs::remove(packagePath); !removeOld) {
-                            asp::fs::remove(tempPath);
-                            FLAlertLayer::create("Auto Pause", fmt::format("Could not prepare the update: {}", removeOld.unwrapErr()), "OK")->show();
+                        std::error_code removeError;
+                        if (!std::filesystem::remove(packagePath, removeError) || removeError) {
+                            removeFile(tempPath);
+                            FLAlertLayer::create("Auto Pause", fmt::format("Could not prepare the update: {}", removeError.message()), "OK")->show();
                             return;
                         }
 
-                        if (auto install = asp::fs::copy(tempPath, packagePath); !install) {
-                            asp::fs::copy(backupPath, packagePath);
-                            asp::fs::remove(tempPath);
-                            FLAlertLayer::create("Auto Pause", fmt::format("Could not install the update: {}", install.unwrapErr()), "OK")->show();
+                        if (!copyFile(tempPath, packagePath, fileError)) {
+                            std::string restoreError;
+                            copyFile(backupPath, packagePath, restoreError);
+                            removeFile(tempPath);
+                            FLAlertLayer::create("Auto Pause", fmt::format("Could not install the update: {}", fileError), "OK")->show();
                             return;
                         }
 
-                        asp::fs::remove(tempPath);
+                        removeFile(tempPath);
                         createQuickPopup(
                             "Update Installed",
                             fmt::format("Auto Pause {} is ready. Restart Geometry Dash to finish updating.", version),
