@@ -331,9 +331,11 @@ class $modify(AutoPausePauseLayer, PauseLayer) {
         auto mainLayer = this->getChildByID("main-layer");
         if (!mainLayer) return;
 
-        auto menu = mainLayer->getChildByID("left-button-menu");
-        if (!menu) return;
+        auto leftMenu = mainLayer->getChildByID("left-button-menu");
+        if (!leftMenu) return;
 
+        // Keep the original pause-menu layout untouched. A separate menu
+        // prevents Geode/Cocos layout updates from stacking the existing buttons.
         auto label = CCLabelBMFont::create("AUTO PAUSE", "goldFont.fnt");
         label->setScale(.43f);
         auto button = CCMenuItemSpriteExtra::create(
@@ -342,12 +344,21 @@ class $modify(AutoPausePauseLayer, PauseLayer) {
         if (!button) return;
 
         button->setID("auto-pause-button"_spr);
-        button->setPosition({
-            menu->getContentSize().width / 2.f,
-            button->getContentSize().height / 2.f
+
+        auto buttonMenu = CCMenu::create();
+        if (!buttonMenu) return;
+
+        auto const leftSize = leftMenu->getContentSize();
+        auto const buttonHeight = button->getContentSize().height;
+        auto const worldPosition = leftMenu->convertToWorldSpace({
+            leftSize.width / 2.f,
+            -buttonHeight / 2.f - 8.f
         });
-        menu->addChild(button);
-        menu->updateLayout();
+
+        buttonMenu->setPosition(mainLayer->convertToNodeSpace(worldPosition));
+        button->setPosition(CCPointZero);
+        buttonMenu->addChild(button);
+        mainLayer->addChild(buttonMenu);
     }
 
     void onAutoPause(CCObject*) {
